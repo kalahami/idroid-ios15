@@ -33,7 +33,29 @@ enum Device {
             new String[] {"Firmware/all_flash/DeviceTree.n207sap.im4p", "141-08453-168.dmg.aea"},
             new long[] {39628L, 5033164800L},
             new long[] {11_201_016_522L, 0L, 1_200_000_000L, 10_000_000L, 300_000_000L},
-            24_000_000_000L, 352f / 430f, 352);
+            24_000_000_000L, 352f / 430f, 352),
+    /**
+     * iPhone 13 (A15 — same SoC as iPhone 14) on iOS 15.1.1 (19B81). Local iOS-15 port target.
+     * iOS 15 has NO OS cryptex: the shared cache is on the System volume, so this follows the
+     * WATCH member layout (device tree + System dmg only, no cryptex), not the PHONE one.
+     * Lives under files/ios15/ so it never collides with an iOS 27 install.
+     *
+     * NOTE: this entry only makes the device selectable and lets fwprep attempt prep (milestone 1).
+     * Booting still requires the iOS-15 port of tools/fwprep (cache.go codePatches keyed to the
+     * 19B81 shared-cache UUID; install.go members) and kernel/gen regenerated against iOS 15's XNU.
+     */
+    PHONE13("iPhone14,5", "iPhone 13", "iOS", "15.1.1", "19B81", "ios15",
+            "https://updates.cdn-apple.com/2021FallFCS/fullrestores/002-34718/"
+                    + "591DB3FA-9100-4B75-B107-A3CDA12F2337/iPhone14,5_15.1.1_19B81_Restore.ipsw",
+            6617769951L,
+            // iOS 15 members: [0] device tree (iPhone 13 = d17ap), [1] System volume .dmg (plain, not .aea), no cryptex.
+            // Sizes are STORED (compressed) sizes from the IPSW zip central directory: FirmwareDownload
+            // verifies compressedSize == sizes[i] (the System dmg is zip-STORED, so stored == uncompressed).
+            new String[] {"Firmware/all_flash/DeviceTree.d17ap.im4p", "018-98856-002.dmg"},
+            new long[] {48284L, 6272505736L},
+            // installWeights: system, cryptex(=0, none on iOS 15), cache, registry, data. TODO: tune after a real prep run.
+            new long[] {6_000_000_000L, 0L, 1_500_000_000L, 10_000_000L, 300_000_000L},
+            40_000_000_000L, 1170f / 2532f, 1170);  // iPhone 13 screen = 1170x2532, same as iPhone 14
 
     /** The model, as fwprep's `-device` takes it, and what the guide calls the device and its system. */
     final String model, name, system, version, build;

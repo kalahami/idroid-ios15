@@ -24,8 +24,9 @@ import (
 // signed pointer is the plain pointer. This does once, in place, what the kernel and dyld
 // would do at every boot:
 //
-//   - applies slide info v5 with slide 0: every chained rebase becomes the raw pointer
-//     (regular: value_add + offset | high8 << 56; auth: value_add + offset, no signature);
+//   - applies slide info (v5 for iOS 27, v3 for iOS 15) with slide 0: every chained rebase
+//     becomes the raw pointer (regular: value_add + offset | high8 << 56; auth: value_add +
+//     offset, no signature);
 //   - rewrites `mrs xN, tpidrro_el0` to `mov xN, x18` in executable mappings (Linux keeps
 //     TPIDRRO_EL0 at zero; ikernel keeps the guest's thread pointer in x18, which Apple's
 //     ABI leaves to the platform);
@@ -123,6 +124,79 @@ func plainMappings(b []byte) ([]mapping, error) {
 		out = append(out, m)
 	}
 	return out, nil
+}
+
+// applySlide applies a mapping's slide info with slide 0, dispatching on its version: v3 for
+// iOS 13–16 caches (e.g. iOS 15 / iPhone 13), v5 for the newer caches (e.g. iOS 27).
+func applySlide(b []byte, m mapping) (int, error) {
+	if m.sfoff > uint64(len(b)) || uint64(len(b))-m.sfoff < 4 {
+		return 0, fmt.Errorf("slide info out of range (mapping at %#x)", m.addr)
+	}
+	switch v := le.Uint32(b[m.sfoff:]); v {
+	case 3:
+		return applySlideV3(b, m)
+	case 5:
+		return applySlideV5(b, m)
+	default:
+		return 0, fmt.Errorf("slide info v%d not handled (mapping at %#x)", v, m.addr)
+	}
+}
+
+// applySlideV3 applies slide info version 3 (iOS 13–16) with slide 0: every chained pointer
+// becomes its unslid target. An authenticated pointer (bit 63 set) becomes auth_value_add plus
+// its 32-bit offset from the cache base, with no signature — ikernel runs arm64e with the
+// pointer-authentication keys off, so the plain pointer is the signed one. A regular pointer's
+// 51-bit packed value is unpacked to 64 bits: the low 43 bits as they are, the high 8 bits
+// moved to bit 56 (the high8 tag Apple's ABI leaves to the platform). The chain's stride
+// (offsetToNextPointer) is in 8-byte units. This is the v3 form of applySlideV5's rebasing.
+func applySlideV3(b []byte, m mapping) (int, error) {
+	if m.sfoff > uint64(len(b)) {
+		return 0, fmt.Errorf("slide info out of range (mapping at %#x)", m.addr)
+	}
+	s := b[m.sfoff:]
+	if len(s) < 24 {
+		return 0, fmt.Errorf("short slide info (mapping at %#x)", m.addr)
+	}
+	pageSize := uint64(le.Uint32(s[4:]))
+	count := le.Uint32(s[8:])
+	if pageSize == 0 {
+		return 0, fmt.Errorf("slide info v3 zero page size (mapping at %#x)", m.addr)
+	}
+	if uint64(count)*2+24 > uint64(len(s)) {
+		return 0, fmt.Errorf("slide info v3 page table out of range (mapping at %#x)", m.addr)
+	}
+	authValueAdd := le.Uint64(s[16:])
+	fixed := 0
+	for page := uint32(0); page < count; page++ {
+		start := le.Uint16(s[24+page*2:])
+		if start == pageAttrNoRebase {
+			continue
+		}
+		loc := m.foff + uint64(page)*pageSize + uint64(start)
+		for {
+			if loc > uint64(len(b)) || uint64(len(b))-loc < 8 {
+				return fixed, fmt.Errorf("rebase chain out of range (mapping at %#x)", m.addr)
+			}
+			raw := le.Uint64(b[loc:])
+			delta := (raw >> 51) & 0x7FF // offsetToNextPointer, in 8-byte units
+			var value uint64
+			if raw>>63 != 0 {
+				value = authValueAdd + raw&0xFFFFFFFF // offsetFromSharedCacheBase (low 32)
+			} else {
+				v51 := raw & 0x7FFFFFFFFFFFF
+				top8 := (v51 & 0x0007F80000000000) >> 43
+				low43 := v51 & 0x000007FFFFFFFFFF
+				value = top8<<56 | low43
+			}
+			le.PutUint64(b[loc:], value)
+			fixed++
+			if delta == 0 {
+				break
+			}
+			loc += delta * 8
+		}
+	}
+	return fixed, nil
 }
 
 func applySlideV5(b []byte, m mapping) (int, error) {
@@ -393,10 +467,25 @@ var watchCodePatches = []codePatch{
 	{0x1C3C03CFC, []uint32{0xD503237F}, []uint32{0xD65F03C0}},
 }
 
+// The same two patches for iOS 15.1.1 (19B81, iPhone 13 / iPhone14,5). iOS 15's window
+// server has no AccelServer: the accelerated server is EAGLServer, whose renderer() builds a
+// Metal-backed CA::OGL::Renderer (it calls CAMetalContextCreate and CA::OGL::new_metal_context).
+// EAGLServer::render_update/render_surface already fall back to CA::WindowServer::Server's
+// software path (which uses Server::sw_renderer()) when renderer() returns nothing, and
+// EAGLServer derives from Server, so Server::sw_renderer()'s this+0xb8/0xc0 fields line up.
+var ios15CodePatches = []codePatch{
+	// CA::WindowServer::EAGLServer::renderer() becomes a jump to Server::sw_renderer(): the
+	// window server composites with the CPU OGL renderer rather than the Metal one.
+	{0x1840F74EC, []uint32{0xD503237F}, []uint32{branch(0x1840F74EC, 0x1842CBAF8)}},
+	// CAMetalContextCreate() waits for an IOAcceleratorES service: return NULL at once.
+	{0x1841BC8F8, []uint32{0xD503237F, 0xA9BE4FF4}, []uint32{0xD2800000, 0xD65F03C0}},
+}
+
 // The patches of the caches that have their own, by the UUID in the main file's header;
 // every other cache gets codePatches, which fail on a cache they were not made for.
 var patchesByCache = map[string][]codePatch{
 	"5d2c3c24243038ad87c8de1e45cab89c": watchCodePatches,
+	"047a180d93123f6d837df3480a6cb59d": ios15CodePatches, // iOS 15.1.1 19B81 (iPhone14,5)
 }
 
 // selectCodePatches chooses the patches for the cache in dir, for the calls that follow.
@@ -693,7 +782,7 @@ func prepareCacheFile(path string, o Options) error {
 			if m.sfsize == 0 {
 				continue
 			}
-			if _, err := applySlideV5(b, m); err != nil {
+			if _, err := applySlide(b, m); err != nil {
 				return err
 			}
 		}

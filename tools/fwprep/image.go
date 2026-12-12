@@ -64,6 +64,11 @@ func openImageSource(path string, source io.ReaderAt, size int64) (*image, error
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		img.source, img.size = r, r.Size()
+	} else if u, usize, ok, err := openUDIF(source, size); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	} else if ok {
+		// A UDIF dmg (older IPSWs, e.g. iOS 15): present its Apple_APFS partition to apfs.
+		img.source, img.size = u, usize
 	}
 	return img, nil
 }

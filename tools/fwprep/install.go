@@ -44,6 +44,10 @@ const phoneDevice = "iPhone14,7"
 var firmwares = map[string]firmwareSet{
 	phoneDevice: {ipswSize, systemImage, systemSize, cryptexImage, cryptexSize, deviceTree, deviceTreeSize},
 	"Watch7,1":  {5578255034, "141-08453-168.dmg.aea", 5033164800, "", 0, "DeviceTree.n207sap.im4p", 39613},
+	// iPhone 13 on iOS 15.1.1 (19B81): local iOS-15 port target. No OS cryptex (shared cache on the
+	// System volume), like the watch. Sizes are uncompressed. NB: the System member is a plain .dmg,
+	// NOT a .dmg.aea -- open()/the AEA path must handle a non-AEA DMG for this to actually unpack.
+	"iPhone14,5": {6617769951, "018-98856-002.dmg", 6272505736, "", 0, "DeviceTree.d17ap.im4p", 48269},
 }
 
 // members are what install reads of the firmware's IPSW, the device tree first; the

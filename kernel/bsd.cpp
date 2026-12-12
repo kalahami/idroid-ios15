@@ -42,6 +42,7 @@
 #include "trap.h"
 #include "vm.h"
 #include "gen/trap_names.inc"
+#include "gen/compat_ios15.h"
 
 namespace idroid { extern char g_exe_path[1024]; }
 namespace idroid::trap {

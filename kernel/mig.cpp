@@ -21,6 +21,7 @@
 #include "iokit.h"
 #include "signals.h"
 #include "gen/mig_names.inc"
+#include "gen/compat_ios15.h"
 
 namespace idroid::mig {
 namespace {
@@ -448,7 +449,7 @@ uint64_t serve(trap::Ctx& c, Kobj kind, const Request& rq, uint8_t* out, uint32_
       n = r.ports(names, disp, 3);
       return 0;
     }
-    case gen::MIG_host_get_io_main: {
+    case gen::MIG_host_get_io_master: {  // iOS 15 name; iOS 27 renamed it host_get_io_main (same id 205)
       // A new send right each time (names cached across fork would be stale).
       uint32_t name = ipc::kobject_port(Kobj::kIoMain, 0), disp = MACH_MSG_TYPE_MOVE_SEND;
       n = r.ports(&name, &disp, 1);

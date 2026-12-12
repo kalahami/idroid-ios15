@@ -21,6 +21,7 @@
 #include "shm.h"
 #include "trap.h"
 #include "gen/trap_names.inc"
+#include "gen/compat_ios15.h"
 
 namespace idroid::trap {
 namespace {
