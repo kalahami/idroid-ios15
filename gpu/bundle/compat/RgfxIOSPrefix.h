@@ -35,4 +35,21 @@ typedef NS_ENUM(NSUInteger, MTLDeviceLocation) {
 	MTLDeviceLocationUnspecified = NSUIntegerMax,
 };
 
+// Newest-Metal (Metal 4 / iOS 27) names the bundle's method signatures mention that an older
+// iOS SDK can lack (e.g. the iOS 26.5 SDK on a hosted CI runner, and an iOS 15 deployment).
+// The bundle only ever refuses these features (it answers "unsupported"), and iOS 15's Metal
+// never hands the device these values, so these declarations exist only to let the signatures
+// compile — the same role as MTLDeviceLocation above. Skipped on an SDK new enough to have them.
+#if __IPHONE_OS_VERSION_MAX_ALLOWED < 270000
+typedef NSInteger MTLTensorPlaneType;          // a tensor plane selector (Metal 4)
+typedef NSInteger MTLForwardProgressUsage;     // compute pipeline forward-progress usage
+@class MTLTensorBufferAttachments;             // used only as a pointer parameter
+@interface MTLComputePipelineDescriptor (IDroidIOS15Compat)
+@property (nonatomic, readonly) NSInteger forwardProgressUsage;  // read is respondsToSelector-guarded
+@end
+@interface MTLTextureViewDescriptor (IDroidIOS15Compat)
+@property (nonatomic) float minLOD;
+@end
+#endif
+
 #endif
