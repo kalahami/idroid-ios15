@@ -29,10 +29,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: macos-latest
     timeout-minutes: 120
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       # The library takes the metallibs committed in reims-vgpu's working copy, as a Linux host
       # does, not ones this runner's Xcode compiles: its build script then watches nothing of
       # Xcode's, whose paths and times differ from runner to runner, and a kept target directory
@@ -45,6 +44,8 @@ jobs:
 
       - name: Toolchains
         run: |
+          # Hosted macOS runners may not carry this exact NDK/platform: install them.
+          yes | sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" >/dev/null 2>&1 || true
           echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
           test -d "$ANDROID_HOME/ndk/29.0.14206865"
           test -f "$ANDROID_HOME/platforms/android-36/android.jar"
